@@ -5,70 +5,180 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>SISAD Annual Day Gate Scanner (Mock Test)</title>
   <script src="https://unpkg.com/html5-qrcode"></script>
+
   <style>
-    body{font:16px Arial,sans-serif;max-width:520px;margin:24px auto;padding:0 16px;color:#172b4d}
-    h1{font-size:24px;text-align:center}
-    label{display:block;margin:14px 0 6px;font-weight:700}
-    input{box-sizing:border-box;width:100%;padding:12px;font-size:14px}
-    button{width:100%;padding:14px;margin-top:12px;background:#173b68;color:white;border:0;border-radius:8px;font-size:17px}
-    #reader{width:100%;margin-top:18px}
-    #status{margin-top:16px;padding:18px;border-radius:8px;text-align:center;font-weight:bold;white-space:pre-wrap;background:#f1f4f8}
-    .good{background:#d8f5df!important;color:#176b2c}
-    .bad{background:#ffe0e0!important;color:#a00000}
-    small{color:#52647a}
+    body {
+      font: 16px Arial, sans-serif;
+      max-width: 520px;
+      margin: 24px auto;
+      padding: 0 16px;
+      color: #172b4d;
+    }
+
+    h1 {
+      font-size: 24px;
+      text-align: center;
+    }
+
+    label {
+      display: block;
+      margin: 14px 0 6px;
+      font-weight: 700;
+    }
+
+    input {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 12px;
+      font-size: 14px;
+    }
+
+    button {
+      width: 100%;
+      padding: 14px;
+      margin-top: 12px;
+      background: #173b68;
+      color: white;
+      border: 0;
+      border-radius: 8px;
+      font-size: 17px;
+    }
+
+    button:disabled {
+      opacity: 0.6;
+    }
+
+    #reader {
+      width: 100%;
+      margin-top: 18px;
+    }
+
+    #status {
+      margin-top: 16px;
+      padding: 18px;
+      border-radius: 8px;
+      text-align: center;
+      font-weight: bold;
+      white-space: pre-wrap;
+      background: #f1f4f8;
+    }
+
+    .good {
+      background: #d8f5df !important;
+      color: #176b2c;
+    }
+
+    .bad {
+      background: #ffe0e0 !important;
+      color: #a00000;
+    }
+
+    small {
+      color: #52647a;
+    }
   </style>
 </head>
+
 <body>
   <h1>SISAD Annual Day</h1>
   <p style="text-align:center">Gate Scanner — Mock Test Only</p>
 
   <label for="gasUrl">Apps Script Web App URL ending in /exec</label>
-  <input id="gasUrl" value="https://script.google.com/macros/s/AKfycby5-IZa-L2WfUaQpslClHnVaCngSJ9vt0dZ2Eamz-eLrqvnRti41fsIrN96fIoj9iMk/exec" autocomplete="url">
-  <small>Paste your deployed Apps Script URL here. It stays in this browser only.</small>
+
+  <input
+    id="gasUrl"
+    value="https://script.google.com/macros/s/AKfycby5-IZa-L2WfUaQpslClHnVaCngSJ9vt0dZ2Eamz-eLrqvnRti41fsIrN96fIoj9iMk/exec"
+    autocomplete="url"
+  >
+
+  <small>
+    Apps Script URL for checking mock attendee passes.
+  </small>
 
   <button id="startBtn">Start camera</button>
+
   <div id="reader"></div>
-  <div id="status">Enter the Apps Script URL, then tap Start camera.</div>
+
+  <div id="status">
+    Tap Start camera, then scan a mock QR pass.
+  </div>
 
 <script>
   const statusBox = document.getElementById('status');
   const startBtn = document.getElementById('startBtn');
+
   let scanner = null;
   let isScanning = false;
   let busy = false;
 
-  function status(text, good) {
-    statusBox.textContent = text;
+  function showStatus(message, good = false) {
+    statusBox.textContent = message;
     statusBox.className = good ? 'good' : 'bad';
   }
 
-  function gasEndpoint() {
+  function getAppsScriptUrl() {
     const url = document.getElementById('gasUrl').value.trim();
-    if (!url || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)) {
-      throw new Error('Please paste the full Apps Script web app URL ending in /exec.');
+
+    if (!url ||
+        !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)) {
+      throw new Error(
+        'Please enter the full Apps Script URL ending in /exec.'
+      );
     }
+
     return url;
   }
 
-  function callCheckIn(passId) {
+  function checkPassWithAppsScript(passId) {
     return new Promise((resolve, reject) => {
-      const callbackName = 'sisadGateCb_' + Date.now() + '_' + Math.floor(Math.random()*100000);
-      const script = document.createElement('script');
-      const base = gasEndpoint();
+      const callbackName =
+        'sisadGateCb_' +
+        Date.now() +
+        '_' +
+        Math.floor(Math.random() * 100000);
 
-      const cleanup = () => {
-        try { delete window[callbackName]; } catch (_) { window[callbackName] = undefined; }
+      const script = document.createElement('script');
+      const baseUrl = getAppsScriptUrl();
+
+      let finished = false;
+
+      function cleanup() {
+        if (finished) return;
+        finished = true;
+
+        try {
+          delete window[callbackName];
+        } catch (error) {
+          window[callbackName] = undefined;
+        }
+
         script.remove();
-      };
+        clearTimeout(timeoutId);
+      }
 
       window[callbackName] = function(response) {
         cleanup();
+
+        // Apps Script may return JSON as a string.
+        if (typeof response === 'string') {
+          try {
+            response = JSON.parse(response);
+          } catch (error) {
+            // Leave response as-is if it is not JSON.
+          }
+        }
+
         resolve(response);
       };
 
       script.onerror = function() {
         cleanup();
-        reject(new Error('Could not reach Apps Script. Check its deployment access and URL.'));
+
+        reject(
+          new Error(
+            'Could not reach Apps Script. Check the deployment URL and access settings.'
+          )
+        );
       };
 
       const params = new URLSearchParams({
@@ -76,11 +186,13 @@
         passId: passId,
         callback: callbackName
       });
-      script.src = base + '?' + params.toString();
+
+      script.src = baseUrl + '?' + params.toString();
+
       document.body.appendChild(script);
 
-      setTimeout(() => {
-        if (window[callbackName]) {
+      const timeoutId = setTimeout(() => {
+        if (!finished) {
           cleanup();
           reject(new Error('Apps Script did not respond in time.'));
         }
@@ -88,25 +200,53 @@
     });
   }
 
-  async function onScan(decodedText) {
+  async function handleScannedQR(decodedText) {
     if (busy) return;
+
     busy = true;
-    if (scanner) scanner.pause(true);
-    status('QR scanned. Checking pass…', true);
+
+    if (scanner) {
+      scanner.pause(true);
+    }
+
+    showStatus('QR scanned. Checking pass…', true);
 
     try {
-      const response = await callCheckIn(decodedText.trim());
-      const attendee = response && response.attendee ? '\n' + response.attendee : '';
-      status((response && response.message ? response.message : 'No response') + attendee,
-             !!(response && response.success));
-    } catch (err) {
-      status('Check-in error:\n' + err.message, false);
+      const response = await checkPassWithAppsScript(
+        decodedText.trim()
+      );
+
+      const message =
+        response && response.message
+          ? response.message
+          : 'No valid response received from Apps Script.';
+
+      const attendee =
+        response && response.attendee
+          ? '\n' + response.attendee
+          : '';
+
+      showStatus(
+        message + attendee,
+        !!(response && response.success)
+      );
+
+    } catch (error) {
+      showStatus(
+        'Check-in error:\n' + error.message,
+        false
+      );
     }
 
     setTimeout(() => {
       busy = false;
+
       if (scanner && isScanning) {
-        status('Ready for next attendee. Scan a QR pass.', true);
+        showStatus(
+          'Ready for next attendee. Scan a QR pass.',
+          true
+        );
+
         scanner.resume();
       }
     }, 3000);
@@ -114,20 +254,40 @@
 
   startBtn.addEventListener('click', async () => {
     try {
-      gasEndpoint();
+      getAppsScriptUrl();
+
       startBtn.disabled = true;
-      status('Starting camera…', true);
+      showStatus('Starting camera…', true);
+
       scanner = new Html5Qrcode('reader');
+
       await scanner.start(
         { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 250, height: 250 } },
-        onScan,
+        {
+          fps: 10,
+          qrbox: {
+            width: 250,
+            height: 250
+          }
+        },
+        handleScannedQR,
         () => {}
       );
+
       isScanning = true;
-      status('Camera ready. Scan a mock QR pass.', true);
-    } catch (err) {
-      status('Could not start camera:\n' + (err.message || err), false);
+
+      showStatus(
+        'Camera ready. Scan a mock QR pass.',
+        true
+      );
+
+    } catch (error) {
+      showStatus(
+        'Could not start camera:\n' +
+        (error.message || error),
+        false
+      );
+
       startBtn.disabled = false;
     }
   });
